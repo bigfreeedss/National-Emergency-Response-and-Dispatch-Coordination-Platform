@@ -1,0 +1,194 @@
+version: '3.9'
+
+services:
+  # ── Databases ──────────────────────────────────────────────────────
+  postgres-auth:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: users_db
+      POSTGRES_USER: auth_user
+      POSTGRES_PASSWORD: auth_pass
+    ports: ["5433:5432"]
+    volumes: [auth_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth_user -d users_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-incidents:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: incidents_db
+      POSTGRES_USER: incident_user
+      POSTGRES_PASSWORD: incident_pass
+    ports: ["5434:5432"]
+    volumes: [incident_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U incident_user -d incidents_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-dispatch:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dispatch_db
+      POSTGRES_USER: dispatch_user
+      POSTGRES_PASSWORD: dispatch_pass
+    ports: ["5435:5432"]
+    volumes: [dispatch_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dispatch_user -d dispatch_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-analytics:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: analytics_db
+      POSTGRES_USER: analytics_user
+      POSTGRES_PASSWORD: analytics_pass
+    ports: ["5436:5432"]
+    volumes: [analytics_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analytics_user -d analytics_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: rmq_user
+      RABBITMQ_DEFAULT_PASS: rmq_pass
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # ── Microservices ──────────────────────────────────────────────────
+  auth-service:
+    build: ./auth-service
+    ports: ["3001:3001"]
+    environment:
+      PORT: 3001
+      DB_HOST: postgres-auth
+      DB_PORT: 5432
+      DB_NAME: users_db
+      DB_USER: auth_user
+      DB_PASS: auth_pass
+      JWT_SECRET: super_secret_jwt_key_change_in_prod
+      JWT_REFRESH_SECRET: super_secret_refresh_key_change_in_prod
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      INTERNAL_API_KEY: internal_service_key_2026
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+
+  incident-service:
+    build: ./incident-service
+    ports: ["3002:3002"]
+    environment:
+      PORT: 3002
+      DB_HOST: postgres-incidents
+      DB_PORT: 5432
+      DB_NAME: incidents_db
+      DB_USER: incident_user
+      DB_PASS: incident_pass
+      AUTH_SERVICE_URL: http://auth-service:3001
+      DISPATCH_SERVICE_URL: http://dispatch-service:3003
+      RABBITMQ_URL: amqp://rmq_user:rmq_pass@rabbitmq:5672
+      INTERNAL_API_KEY: internal_service_key_2026
+    depends_on:
+      postgres-incidents:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+
+  dispatch-service:
+    build: ./dispatch-service
+    ports: ["3003:3003"]
+    environment:
+      PORT: 3003
+      DB_HOST: postgres-dispatch
+      DB_PORT: 5432
+      DB_NAME: dispatch_db
+      DB_USER: dispatch_user
+      DB_PASS: dispatch_pass
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      AUTH_SERVICE_URL: http://auth-service:3001
+      RABBITMQ_URL: amqp://rmq_user:rmq_pass@rabbitmq:5672
+      INTERNAL_API_KEY: internal_service_key_2026
+    depends_on:
+      postgres-dispatch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  analytics-service:
+    build: ./analytics-service
+    ports: ["3004:3004"]
+    environment:
+      PORT: 3004
+      DB_HOST: postgres-analytics
+      DB_PORT: 5432
+      DB_NAME: analytics_db
+      DB_USER: analytics_user
+      DB_PASS: analytics_pass
+      AUTH_SERVICE_URL: http://auth-service:3001
+      RABBITMQ_URL: amqp://rmq_user:rmq_pass@rabbitmq:5672
+      INTERNAL_API_KEY: internal_service_key_2026
+    depends_on:
+      postgres-analytics:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  api-gateway:
+    build: ./api-gateway
+    ports: ["80:80"]
+    depends_on:
+      - auth-service
+      - incident-service
+      - dispatch-service
+      - analytics-service
+
+  # ── Frontend ───────────────────────────────────────────────────────
+  frontend:
+    build: ./frontend
+    ports: ["3000:3000"]
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - CI=false
+    depends_on:
+      - auth-service
+      - incident-service
+      - dispatch-service
+      - analytics-service
+
+volumes:
+  auth_data:
+  incident_data:
+  dispatch_data:
+  analytics_data:
