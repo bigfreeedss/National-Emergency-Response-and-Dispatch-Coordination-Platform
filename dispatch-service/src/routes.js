@@ -23,7 +23,7 @@ const emitLocation = (vehicleId, incidentId, latitude, longitude, speed_kmh) => 
 };
 
 // ── POST /vehicles/register ───────────────────────────────────────────
-router.post('/vehicles/register', authenticate,
+router.post('/register', authenticate,
   requireRole('system_admin', 'hospital_admin', 'police_admin', 'fire_admin'),
   async (req, res) => {
     try {
@@ -48,7 +48,7 @@ router.post('/vehicles/register', authenticate,
 // ── POST /vehicles/driver-push ─────────────────────────────────────────
 // Called directly by ambulance drivers. Auto-creates a vehicle record
 // on first use keyed to their user_id so no pre-registration is needed.
-router.post('/vehicles/driver-push', authenticate,
+router.post('/driver-push', authenticate,
   requireRole('ambulance_driver', 'system_admin'),
   async (req, res) => {
     try {
@@ -122,7 +122,7 @@ router.post('/vehicles/driver-push', authenticate,
 );
 
 // ── GET /vehicles ─────────────────────────────────────────────────────
-router.get('/vehicles', authenticate, async (req, res) => {
+router.get('/', authenticate, async (req, res) => {
   try {
     const { status, vehicle_type, station_id } = req.query;
     let query = 'SELECT * FROM vehicles WHERE 1=1';
@@ -139,7 +139,7 @@ router.get('/vehicles', authenticate, async (req, res) => {
 });
 
 // ── GET /vehicles/:id ─────────────────────────────────────────────────
-router.get('/vehicles/:id', authenticate, async (req, res) => {
+router.get('/:id', authenticate, async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM vehicles WHERE vehicle_id=$1', [req.params.id]);
     if (!result.rows.length) return res.status(404).json({ error: 'Vehicle not found' });
@@ -152,7 +152,7 @@ router.get('/vehicles/:id', authenticate, async (req, res) => {
 });
 
 // ── GET /vehicles/:id/location ────────────────────────────────────────
-router.get('/vehicles/:id/location', authenticate, async (req, res) => {
+router.get('/:id/location', authenticate, async (req, res) => {
   try {
     const cached = await getLocation(req.params.id);
     if (!cached) {
@@ -170,7 +170,7 @@ router.get('/vehicles/:id/location', authenticate, async (req, res) => {
 });
 
 // ── POST /vehicles/:id/location  (vehicle-id based push, for pre-registered vehicles) ──
-router.post('/vehicles/:id/location', authenticate,
+router.post('/:id/location', authenticate,
   requireRole('ambulance_driver', 'system_admin'),
   async (req, res) => {
     try {
@@ -207,7 +207,7 @@ router.post('/vehicles/:id/location', authenticate,
 );
 
 // ── GET /vehicles/:id/trail ───────────────────────────────────────────
-router.get('/vehicles/:id/trail', authenticate, async (req, res) => {
+router.get('/:id/trail', authenticate, async (req, res) => {
   try {
     const { limit = 100 } = req.query;
     const result = await pool.query(
@@ -222,7 +222,7 @@ router.get('/vehicles/:id/trail', authenticate, async (req, res) => {
 });
 
 // ── PUT /vehicles/:id/status ──────────────────────────────────────────
-router.put('/vehicles/:id/status', authenticate, async (req, res) => {
+router.put('/:id/status', authenticate, async (req, res) => {
   try {
     const { status } = req.body;
     const valid = ['idle', 'en_route', 'on_scene', 'returning'];
